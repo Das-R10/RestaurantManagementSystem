@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/jobs/run?jobName=morning-brief-generator",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/jobs/run?jobName=next-morning-reviews",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/jobs/run?jobName=quiet-day-promo-check",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/jobs/run?jobName=pre-booking-confirmations",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/jobs/run?jobName=waitlist-cascade",
+      "schedule": "0 14 * * *"
+    }
+  ]
+}
