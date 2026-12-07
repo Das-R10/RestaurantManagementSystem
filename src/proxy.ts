@@ -5,6 +5,9 @@ const PUBLIC_PREFIXES = [
   "/login",
   "/onboarding",
   "/order",
+  "/branding",
+  "/manifest.webmanifest",
+  "/sw.js",
   "/api/auth",
   "/api/onboarding",
   "/api/storefront",
@@ -35,5 +38,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|branding|manifest\\.webmanifest|sw\\.js).*)"],
 };

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionCookieOptions, SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 
 const onboardingSchema = z.object({
   venueName: z.string().min(2),
@@ -27,6 +28,15 @@ const onboardingSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const ip = extractClientIp(req);
+    const limit = checkRateLimit(`onboarding:${ip}`, 5, 15 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Too many onboarding requests. Please try again shortly." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+      );
+    }
+
     const body = await req.json();
     const parsed = onboardingSchema.safeParse(body);
     if (!parsed.success) {
@@ -43,8 +53,9 @@ export async function POST(req: Request) {
       .replace(/^-|-$/g, "");
     const slug = `${baseSlug}-${Math.floor(100 + Math.random() * 900)}`;
 
+    const normalizedEmail = d.ownerEmail.trim().toLowerCase();
     const existingEmail = await prisma.user.findUnique({
-      where: { email: d.ownerEmail.toLowerCase() },
+      where: { email: normalizedEmail },
     });
     if (existingEmail) {
       return NextResponse.json(
@@ -81,9 +92,17 @@ export async function POST(req: Request) {
         data: {
           tenantId: tenant.id,
           name: d.ownerName,
-          email: d.ownerEmail.toLowerCase(),
+          email: normalizedEmail,
           passwordHash,
           role: "OWNER",
+          memberships: {
+            create: {
+              tenantId: tenant.id,
+              role: "OWNER",
+              isDefault: true,
+              isActive: true,
+            },
+          },
         },
       });
 

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { generateResetToken, hashResetToken } from "@/lib/auth";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 
 const resetSchema = z.discriminatedUnion("action", [
   z.object({
@@ -19,6 +20,15 @@ const resetSchema = z.discriminatedUnion("action", [
 
 export async function POST(req: Request) {
   try {
+    const ip = extractClientIp(req);
+    const limit = checkRateLimit(`reset:${ip}`, 10, 15 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Too many password recovery attempts. Try again later." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+      );
+    }
+
     const json = await req.json();
     const parsed = resetSchema.safeParse(json);
     if (!parsed.success) {

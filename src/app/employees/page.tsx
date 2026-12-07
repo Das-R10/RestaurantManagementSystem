@@ -52,28 +52,39 @@ async function EmployeesContent() {
     }
   }
 
+  const allowedBranchSet = new Set(ctx.authorizedBranches.map((b) => b.id));
+
   return (
     <EmployeesClient
       actorRole={ctx.role}
       currentTenantId={tenantId}
       authorizedBranches={ctx.authorizedBranches}
       managerPermissions={ctx.managerPermissions}
-      employees={Array.from(userMap.values()).map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        employeeCode: u.employeeCode,
-        role: u.memberships.find((m) => m.tenantId === tenantId)?.role ?? u.role,
-        isActive: u.isActive,
-        lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
-        phone: u.profile?.phone ?? null,
-        section: u.profile?.section ?? null,
-        maxDiscountPct: u.profile?.maxDiscountPct ?? 0,
-        canMergeTables: u.profile?.canMergeTables ?? false,
-        canProcessRefunds: u.profile?.canProcessRefunds ?? false,
-        canReopenKds: u.profile?.canReopenKds ?? false,
-        branchIds: u.memberships.map((m) => m.tenantId),
-      }))}
+      employees={Array.from(userMap.values())
+        .filter((u) => {
+          if (ctx.role === "SUPER_ADMIN") return true;
+          const membershipRole = u.memberships.find((m) => m.tenantId === tenantId)?.role;
+          return u.role !== "SUPER_ADMIN" && membershipRole !== "SUPER_ADMIN";
+        })
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          employeeCode: u.employeeCode,
+          role: u.memberships.find((m) => m.tenantId === tenantId)?.role ?? u.role,
+          isActive: u.isActive,
+          lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
+          phone: u.profile?.phone ?? null,
+          section: u.profile?.section ?? null,
+          maxDiscountPct: u.profile?.maxDiscountPct ?? 0,
+          canMergeTables: u.profile?.canMergeTables ?? false,
+          canProcessRefunds: u.profile?.canProcessRefunds ?? false,
+          canReopenKds: u.profile?.canReopenKds ?? false,
+          branchIds:
+            ctx.role === "SUPER_ADMIN"
+              ? u.memberships.map((m) => m.tenantId)
+              : u.memberships.filter((m) => allowedBranchSet.has(m.tenantId)).map((m) => m.tenantId),
+        }))}
       attendance={attendance.map((a) => ({
         id: a.id,
         userId: a.userId,

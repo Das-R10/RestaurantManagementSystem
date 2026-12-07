@@ -76,8 +76,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid settings payload" }, { status: 400 });
   }
 
-  const { tenantId } = auth.ctx;
+  const { tenantId, role } = auth.ctx;
   const data = parsed.data;
+
+  if ((data.action === "UPDATE_VENUE" || data.action === "UPDATE_SETTINGS") && role !== "OWNER" && role !== "SUPER_ADMIN") {
+    return NextResponse.json(
+      { ok: false, error: "Only Owners can modify restaurant-wide settings and channel secrets" },
+      { status: 403 },
+    );
+  }
 
   if (data.action === "UPDATE_VENUE") {
     const updated = await prisma.tenant.update({

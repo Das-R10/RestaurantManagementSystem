@@ -1,5 +1,5 @@
-const CACHE_NAME = "tableops-pwa-v1";
-const SHELL_ASSETS = ["/manifest.webmanifest", "/favicon.ico"];
+const CACHE_NAME = "rms-pwa-v1";
+const SHELL_ASSETS = ["/manifest.webmanifest", "/favicon.ico", "/branding/rms-icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

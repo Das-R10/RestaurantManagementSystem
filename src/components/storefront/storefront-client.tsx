@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import {
   MapPin,
   ShoppingBag,
@@ -510,6 +511,21 @@ export function StorefrontClient({
           </Card>
         </div>
       </main>
+
+      <footer className="border-t border-[#E7E5E4] bg-white/80 py-4 text-center text-xs text-[#57534E] dark:border-stone-800 dark:bg-stone-900/60">
+        <span className="inline-flex items-center gap-1.5">
+          <Image
+            src="/branding/rms-icon.png"
+            alt="RMS"
+            width={18}
+            height={18}
+            className="h-4.5 w-4.5 rounded-sm object-contain"
+          />
+          <span>Powered by</span>
+          <strong className="font-semibold text-[#29211D] dark:text-stone-200">RMS</strong>
+          <span>— Restaurant Management System</span>
+        </span>
+      </footer>
     </div>
   );
 }

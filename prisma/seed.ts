@@ -1,7 +1,295 @@
-import { PrismaClient } from "@prisma/client";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { Prisma, PrismaClient, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
+
+export type SeedDbClient = PrismaClient | Prisma.TransactionClient;
+
+export interface DemoUserSpec {
+  employeeCode: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  phone?: string;
+  section?: string;
+  maxDiscountPct: number;
+  canMergeTables: boolean;
+  canProcessRefunds: boolean;
+  canReopenKds: boolean;
+}
+
+const BREW_SETTINGS = {
+  autopilotEnabled: true,
+  autoConfirmReservations: true,
+  autoBackfillWaitlist: true,
+  autoRoutePositiveReviews: true,
+  autoSendDipPromos: false,
+  autoCreateDraftPOs: true,
+  autoFillSickCalls: true,
+  keepPublicReviewLinkVisible: true,
+  preBookingPingHours: 2,
+  noShowGraceMinutes: 45,
+  reviewCheckInHour: 9,
+  dipThresholdPct: 25,
+  tableTurnoverMinutes: 90,
+  serviceOpenHour: 8,
+  serviceCloseHour: 23,
+  peakDays: ["FRI", "SAT", "SUN"],
+  whatsappMode: "SANDBOX",
+  enabledChannels: ["SWIGGY", "ZOMATO", "DIRECT_WEB"],
+  webhookSecret: "whsec_brew_crumb_demo",
+};
+
+const BREW_OWNER_SPEC: DemoUserSpec = {
+  employeeCode: "EMP-BC-O1",
+  email: "aarav@brewandcrumb.in",
+  name: "Aarav Mehta",
+  role: "OWNER",
+  phone: "+91 98450 10001",
+  maxDiscountPct: 50,
+  canMergeTables: true,
+  canProcessRefunds: true,
+  canReopenKds: true,
+};
+
+const BREW_EXTRA_USERS: DemoUserSpec[] = [
+  {
+    employeeCode: "EMP-SA-01",
+    email: "admin@tableops.ai",
+    name: "Platform Admin",
+    role: "SUPER_ADMIN",
+    maxDiscountPct: 50,
+    canMergeTables: true,
+    canProcessRefunds: true,
+    canReopenKds: true,
+    section: undefined,
+  },
+  {
+    employeeCode: "EMP-BC-M1",
+    email: "meera@brewandcrumb.in",
+    name: "Meera Nair",
+    role: "MANAGER",
+    maxDiscountPct: 25,
+    canMergeTables: true,
+    canProcessRefunds: false,
+    canReopenKds: true,
+    section: "ALL",
+  },
+  {
+    employeeCode: "EMP-BC-K1",
+    email: "kitchen@brewandcrumb.in",
+    name: "Chef Vikram",
+    role: "KITCHEN_STAFF",
+    maxDiscountPct: 0,
+    canMergeTables: false,
+    canProcessRefunds: false,
+    canReopenKds: true,
+    section: "MAIN_KITCHEN",
+  },
+  {
+    employeeCode: "EMP-BC-W1",
+    email: "waiter@brewandcrumb.in",
+    name: "Rohan Das",
+    role: "WAITER",
+    maxDiscountPct: 5,
+    canMergeTables: true,
+    canProcessRefunds: false,
+    canReopenKds: false,
+    section: "INDOOR",
+  },
+  {
+    employeeCode: "EMP-BC-H1",
+    email: "host@brewandcrumb.in",
+    name: "Priya Menon",
+    role: "HOST",
+    maxDiscountPct: 0,
+    canMergeTables: false,
+    canProcessRefunds: false,
+    canReopenKds: false,
+    section: "RECEPTION",
+  },
+];
+
+const RASA_SETTINGS = {
+  autopilotEnabled: true,
+  autoConfirmReservations: true,
+  autoBackfillWaitlist: true,
+  autoRoutePositiveReviews: true,
+  autoSendDipPromos: false,
+  autoCreateDraftPOs: true,
+  autoFillSickCalls: true,
+  keepPublicReviewLinkVisible: true,
+  preBookingPingHours: 2,
+  noShowGraceMinutes: 45,
+  reviewCheckInHour: 9,
+  dipThresholdPct: 25,
+  tableTurnoverMinutes: 90,
+  serviceOpenHour: 10,
+  serviceCloseHour: 23,
+  peakDays: ["FRI", "SAT"],
+  whatsappMode: "SANDBOX",
+  enabledChannels: ["GRABFOOD", "FOODPANDA", "DIRECT_WEB"],
+  webhookSecret: "whsec_bistro_rasa_demo",
+};
+
+const RASA_OWNER_SPEC: DemoUserSpec = {
+  employeeCode: "EMP-BR-O1",
+  email: "wei@bistrorasa.sg",
+  name: "Chef Wei Lin",
+  role: "OWNER",
+  maxDiscountPct: 50,
+  canMergeTables: true,
+  canProcessRefunds: true,
+  canReopenKds: true,
+};
+
+const RASA_EXTRA_USERS: DemoUserSpec[] = [
+  {
+    employeeCode: "EMP-BR-M1",
+    email: "nadia@bistrorasa.sg",
+    name: "Nadia Tan",
+    role: "MANAGER",
+    maxDiscountPct: 20,
+    canMergeTables: true,
+    canProcessRefunds: false,
+    canReopenKds: true,
+  },
+  {
+    employeeCode: "EMP-BR-W1",
+    email: "waiter@bistrorasa.sg",
+    name: "Kevin Lim",
+    role: "WAITER",
+    maxDiscountPct: 5,
+    canMergeTables: true,
+    canProcessRefunds: false,
+    canReopenKds: false,
+  },
+  {
+    employeeCode: "EMP-BR-H1",
+    email: "host@bistrorasa.sg",
+    name: "Siti Rahman",
+    role: "HOST",
+    maxDiscountPct: 0,
+    canMergeTables: false,
+    canProcessRefunds: false,
+    canReopenKds: false,
+  },
+];
+
+export async function ensureDemoUser(
+  tx: SeedDbClient,
+  tenantId: string,
+  passwordHash: string,
+  spec: DemoUserSpec,
+) {
+  const normalizedEmail = spec.email.trim().toLowerCase();
+  const normalizedCode = spec.employeeCode.trim().toUpperCase();
+
+  // Check global email and tenant-scoped employeeCode independently to avoid ambiguous OR matches.
+  const userByEmail = await tx.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true, name: true, tenantId: true, employeeCode: true, role: true },
+  });
+
+  const userByCode = await tx.user.findUnique({
+    where: {
+      tenantId_employeeCode: {
+        tenantId,
+        employeeCode: normalizedCode,
+      },
+    },
+    select: { id: true, name: true, tenantId: true, email: true, role: true },
+  });
+
+  if (userByEmail) {
+    if (userByEmail.tenantId !== tenantId) {
+      console.warn(
+        `[seed] Skipping demo user "${normalizedEmail}" (${normalizedCode}) for tenant ${tenantId}: email already belongs to another tenant (${userByEmail.tenantId}).`,
+      );
+      return null;
+    }
+
+    if (userByCode && userByCode.id !== userByEmail.id) {
+      console.warn(
+        `[seed] Skipping demo user "${normalizedEmail}" (${normalizedCode}) for tenant ${tenantId}: email and employeeCode resolve to different user records.`,
+      );
+      return null;
+    }
+
+    if (userByEmail.employeeCode && userByEmail.employeeCode.trim().toUpperCase() !== normalizedCode) {
+      console.warn(
+        `[seed] Skipping demo user "${normalizedEmail}" (${normalizedCode}) for tenant ${tenantId}: existing user has a different employeeCode (${userByEmail.employeeCode}).`,
+      );
+      return null;
+    }
+
+    // Never attach a SUPER_ADMIN via TenantMembership and never overwrite existing credentials/memberships.
+    console.warn(
+      `[seed] Demo user "${normalizedEmail}" already exists in tenant ${tenantId}; preserving existing user and memberships.`,
+    );
+    return { id: userByEmail.id, name: userByEmail.name };
+  }
+
+  if (userByCode) {
+    console.warn(
+      `[seed] Skipping demo user "${normalizedEmail}" (${normalizedCode}) for tenant ${tenantId}: employeeCode ${normalizedCode} is already assigned to "${userByCode.email}".`,
+    );
+    return null;
+  }
+
+  return tx.user.create({
+    data: {
+      tenantId,
+      employeeCode: normalizedCode,
+      email: normalizedEmail,
+      name: spec.name,
+      passwordHash,
+      role: spec.role,
+      profile: {
+        create: {
+          tenantId,
+          phone: spec.phone,
+          section: spec.section,
+          maxDiscountPct: spec.maxDiscountPct,
+          canMergeTables: spec.canMergeTables,
+          canProcessRefunds: spec.canProcessRefunds,
+          canReopenKds: spec.canReopenKds,
+        },
+      },
+      // Never attach SUPER_ADMIN accounts to tenant memberships; platform switching works globally.
+      ...(spec.role === "SUPER_ADMIN"
+        ? {}
+        : {
+            memberships: {
+              create: { tenantId, role: spec.role, isDefault: true, isActive: true },
+            },
+          }),
+    },
+    select: { id: true, name: true },
+  });
+}
+
+export async function preserveExistingTenant(
+  db: SeedDbClient,
+  tenantId: string,
+  settings: typeof BREW_SETTINGS | typeof RASA_SETTINGS,
+) {
+  const existingSettings = await db.tenantSettings.findUnique({
+    where: { tenantId },
+    select: { id: true },
+  });
+
+  if (!existingSettings) {
+    await db.tenantSettings.create({
+      data: {
+        tenantId,
+        ...settings,
+      },
+    });
+  }
+}
 
 function hoursFromNow(hours: number): Date {
   return new Date(Date.now() + hours * 60 * 60 * 1000);
@@ -20,11 +308,15 @@ function getMondayOfCurrentWeek(): Date {
   return monday;
 }
 
-async function seedBrewAndCrumb(passwordHash: string) {
-  const tenant = await prisma.tenant.create({
+export async function seedBrewAndCrumb(
+  tx: SeedDbClient,
+  passwordHash: string,
+  slugOverride = "brew-and-crumb",
+) {
+  const tenant = await tx.tenant.create({
     data: {
       name: "Brew & Crumb Cafe",
-      slug: "brew-and-crumb",
+      slug: slugOverride,
       venueType: "CAFE",
       currency: "INR",
       currencySymbol: "₹",
@@ -33,137 +325,15 @@ async function seedBrewAndCrumb(passwordHash: string) {
       mapsUrl: "https://maps.google.com/?q=Indiranagar+100+Feet+Rd+Bengaluru",
       googleReviewUrl: "https://g.page/r/brew-and-crumb-cafe/review",
       settings: {
-        create: {
-          autopilotEnabled: true,
-          autoConfirmReservations: true,
-          autoBackfillWaitlist: true,
-          autoRoutePositiveReviews: true,
-          autoSendDipPromos: false,
-          autoCreateDraftPOs: true,
-          autoFillSickCalls: true,
-          keepPublicReviewLinkVisible: true,
-          preBookingPingHours: 2,
-          noShowGraceMinutes: 45,
-          reviewCheckInHour: 9,
-          dipThresholdPct: 25,
-          tableTurnoverMinutes: 90,
-          serviceOpenHour: 8,
-          serviceCloseHour: 23,
-          peakDays: ["FRI", "SAT", "SUN"],
-          whatsappMode: "SANDBOX",
-          enabledChannels: ["SWIGGY", "ZOMATO", "DIRECT_WEB"],
-          webhookSecret: "whsec_brew_crumb_demo",
-        },
+        create: BREW_SETTINGS,
       },
     },
   });
 
-  const owner = await prisma.user.create({
-    data: {
-      tenantId: tenant.id,
-      employeeCode: "EMP-BC-O1",
-      email: "aarav@brewandcrumb.in",
-      name: "Aarav Mehta",
-      passwordHash,
-      role: "OWNER",
-      profile: {
-        create: {
-          tenantId: tenant.id,
-          phone: "+91 98450 10001",
-          maxDiscountPct: 50,
-          canMergeTables: true,
-          canProcessRefunds: true,
-          canReopenKds: true,
-        },
-      },
-      memberships: {
-        create: { tenantId: tenant.id, role: "OWNER", isDefault: true },
-      },
-    },
-  });
+  const owner = await ensureDemoUser(tx, tenant.id, passwordHash, BREW_OWNER_SPEC);
 
-  const extraUsers = [
-    {
-      employeeCode: "EMP-SA-01",
-      email: "admin@tableops.ai",
-      name: "Platform Admin",
-      role: "SUPER_ADMIN" as const,
-      maxDiscountPct: 50,
-      canMergeTables: true,
-      canProcessRefunds: true,
-      canReopenKds: true,
-      section: undefined,
-    },
-    {
-      employeeCode: "EMP-BC-M1",
-      email: "meera@brewandcrumb.in",
-      name: "Meera Nair",
-      role: "MANAGER" as const,
-      maxDiscountPct: 25,
-      canMergeTables: true,
-      canProcessRefunds: false,
-      canReopenKds: true,
-      section: "ALL",
-    },
-    {
-      employeeCode: "EMP-BC-K1",
-      email: "kitchen@brewandcrumb.in",
-      name: "Chef Vikram",
-      role: "KITCHEN_STAFF" as const,
-      maxDiscountPct: 0,
-      canMergeTables: false,
-      canProcessRefunds: false,
-      canReopenKds: true,
-      section: "MAIN_KITCHEN",
-    },
-    {
-      employeeCode: "EMP-BC-W1",
-      email: "waiter@brewandcrumb.in",
-      name: "Rohan Das",
-      role: "WAITER" as const,
-      maxDiscountPct: 5,
-      canMergeTables: true,
-      canProcessRefunds: false,
-      canReopenKds: false,
-      section: "INDOOR",
-    },
-    {
-      employeeCode: "EMP-BC-H1",
-      email: "host@brewandcrumb.in",
-      name: "Priya Menon",
-      role: "HOST" as const,
-      maxDiscountPct: 0,
-      canMergeTables: false,
-      canProcessRefunds: false,
-      canReopenKds: false,
-      section: "RECEPTION",
-    },
-  ];
-
-  for (const u of extraUsers) {
-    await prisma.user.create({
-      data: {
-        tenantId: tenant.id,
-        employeeCode: u.employeeCode,
-        email: u.email,
-        name: u.name,
-        passwordHash,
-        role: u.role,
-        profile: {
-          create: {
-            tenantId: tenant.id,
-            section: u.section,
-            maxDiscountPct: u.maxDiscountPct,
-            canMergeTables: u.canMergeTables,
-            canProcessRefunds: u.canProcessRefunds,
-            canReopenKds: u.canReopenKds,
-          },
-        },
-        memberships: {
-          create: { tenantId: tenant.id, role: u.role, isDefault: true },
-        },
-      },
-    });
+  for (const u of BREW_EXTRA_USERS) {
+    await ensureDemoUser(tx, tenant.id, passwordHash, u);
   }
 
   // Floor Tables T1 - T12
@@ -182,16 +352,17 @@ async function seedBrewAndCrumb(passwordHash: string) {
     { code: "T12", zone: "PATIO", capacity: 2, posX: 3, posY: 2, status: "AVAILABLE" },
   ] as const;
 
-  const tables = await Promise.all(
-    tableSpecs.map((t) =>
-      prisma.floorTable.create({
+  const tables = [];
+  for (const t of tableSpecs) {
+    tables.push(
+      await tx.floorTable.create({
         data: { tenantId: tenant.id, ...t },
       }),
-    ),
-  );
+    );
+  }
 
   // Customers
-  const custAnanya = await prisma.customer.create({
+  const custAnanya = await tx.customer.create({
     data: {
       tenantId: tenant.id,
       name: "Ananya Rao",
@@ -206,7 +377,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  const custRohan = await prisma.customer.create({
+  const custRohan = await tx.customer.create({
     data: {
       tenantId: tenant.id,
       name: "Rohan Kulkarni",
@@ -220,7 +391,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  const custSarah = await prisma.customer.create({
+  const custSarah = await tx.customer.create({
     data: {
       tenantId: tenant.id,
       name: "Sarah Thomas",
@@ -234,7 +405,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.customer.createMany({
+  await tx.customer.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -262,7 +433,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Reservations
-  await prisma.reservation.createMany({
+  await tx.reservation.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -328,7 +499,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Waitlist
-  await prisma.waitlistEntry.createMany({
+  await tx.waitlistEntry.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -352,7 +523,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // WhatsApp Conversation Threads
-  const thread1 = await prisma.conversationThread.create({
+  const thread1 = await tx.conversationThread.create({
     data: {
       tenantId: tenant.id,
       customerPhone: "+91 98450 11223",
@@ -361,7 +532,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastMessageAt: hoursFromNow(-0.2),
     },
   });
-  await prisma.conversationMessage.createMany({
+  await tx.conversationMessage.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -399,7 +570,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     ],
   });
 
-  const thread2 = await prisma.conversationThread.create({
+  const thread2 = await tx.conversationThread.create({
     data: {
       tenantId: tenant.id,
       customerPhone: "+91 98450 22334",
@@ -408,7 +579,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastMessageAt: hoursFromNow(-0.9),
     },
   });
-  await prisma.conversationMessage.createMany({
+  await tx.conversationMessage.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -422,7 +593,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Suppliers
-  const supPoultry = await prisma.supplier.create({
+  const supPoultry = await tx.supplier.create({
     data: {
       tenantId: tenant.id,
       name: "Sahyadri Poultry & Dairy",
@@ -432,7 +603,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       leadTimeDays: 1,
     },
   });
-  const supDry = await prisma.supplier.create({
+  const supDry = await tx.supplier.create({
     data: {
       tenantId: tenant.id,
       name: "Deccan Pantry & Roasters",
@@ -444,7 +615,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Ingredients
-  const ingChicken = await prisma.ingredient.create({
+  const ingChicken = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supPoultry.id,
@@ -458,7 +629,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastDeductedAt: hoursFromNow(-0.3),
     },
   });
-  const ingCoconut = await prisma.ingredient.create({
+  const ingCoconut = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supPoultry.id,
@@ -472,7 +643,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastDeductedAt: hoursFromNow(-0.3),
     },
   });
-  const ingRice = await prisma.ingredient.create({
+  const ingRice = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supDry.id,
@@ -486,7 +657,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastDeductedAt: hoursFromNow(-0.3),
     },
   });
-  const ingEggs = await prisma.ingredient.create({
+  const ingEggs = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supPoultry.id,
@@ -500,7 +671,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastDeductedAt: hoursFromNow(-1),
     },
   });
-  const ingSambal = await prisma.ingredient.create({
+  const ingSambal = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supDry.id,
@@ -514,7 +685,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       lastDeductedAt: hoursFromNow(-0.3),
     },
   });
-  const ingEspresso = await prisma.ingredient.create({
+  const ingEspresso = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supDry.id,
@@ -527,7 +698,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       unitCost: 1100,
     },
   });
-  const ingOatMilk = await prisma.ingredient.create({
+  const ingOatMilk = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supPoultry.id,
@@ -542,7 +713,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Menu Items & BOM
-  const menuNasi = await prisma.menuItem.create({
+  const menuNasi = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Signature Nasi Lemak",
@@ -552,7 +723,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       modifiersJson: ["Extra Sambal (+₹40)", "Double Egg (+₹50)", "Less Spicy"],
     },
   });
-  const menuButterChicken = await prisma.menuItem.create({
+  const menuButterChicken = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Butter Chicken Rice Bowl",
@@ -562,7 +733,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       modifiersJson: ["Extra Gravy", "Add Fried Egg (+₹40)"],
     },
   });
-  const menuOatLatte = await prisma.menuItem.create({
+  const menuOatLatte = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Iced Oat Latte",
@@ -572,7 +743,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       modifiersJson: ["Extra Espresso Shot (+₹60)", "Sugar-Free Vanilla"],
     },
   });
-  const menuChaiCombo = await prisma.menuItem.create({
+  const menuChaiCombo = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Lunch Curry & Coffee Combo",
@@ -583,7 +754,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.recipeBomItem.createMany({
+  await tx.recipeBomItem.createMany({
     data: [
       { tenantId: tenant.id, menuItemId: menuNasi.id, ingredientId: ingChicken.id, quantityPerUnit: 0.22 },
       { tenantId: tenant.id, menuItemId: menuNasi.id, ingredientId: ingCoconut.id, quantityPerUnit: 0.15 },
@@ -601,7 +772,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Draft Purchase Order
-  const draftPo = await prisma.purchaseOrder.create({
+  const draftPo = await tx.purchaseOrder.create({
     data: {
       tenantId: tenant.id,
       supplierId: supPoultry.id,
@@ -631,7 +802,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Orders across Swiggy, Zomato, Direct Web
-  await prisma.order.create({
+  await tx.order.create({
     data: {
       tenantId: tenant.id,
       orderNumber: "#1042",
@@ -666,7 +837,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.order.create({
+  await tx.order.create({
     data: {
       tenantId: tenant.id,
       orderNumber: "#1043",
@@ -695,7 +866,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.order.create({
+  await tx.order.create({
     data: {
       tenantId: tenant.id,
       orderNumber: "#1044",
@@ -731,7 +902,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Reviews
-  await prisma.reviewFeedback.createMany({
+  await tx.reviewFeedback.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -760,7 +931,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     ],
   });
 
-  const negReview = await prisma.reviewFeedback.create({
+  const negReview = await tx.reviewFeedback.create({
     data: {
       tenantId: tenant.id,
       guestName: "Vikramaditya Sen",
@@ -791,12 +962,12 @@ async function seedBrewAndCrumb(passwordHash: string) {
     { dayIndex: 6, dayLabel: "Sun", daypart: "DINNER", usualCovers: 96, bookedCovers: 88, projectedCovers: 92, dipPct: 4, isDipFlagged: false },
   ] as const;
 
-  await prisma.historicalCoverStat.createMany({
+  await tx.historicalCoverStat.createMany({
     data: coverRows.map((c) => ({ tenantId: tenant.id, ...c })),
   });
 
   // Promo Campaigns (1 Draft for Tuesday dip + 1 historical Sent)
-  const draftPromo = await prisma.promoCampaign.create({
+  const draftPromo = await tx.promoCampaign.create({
     data: {
       tenantId: tenant.id,
       title: "Tuesday Lunch Recovery — Curry & Coffee Combo",
@@ -811,7 +982,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.promoCampaign.create({
+  await tx.promoCampaign.create({
     data: {
       tenantId: tenant.id,
       title: "Rainy Thursday Coffee Hour",
@@ -829,7 +1000,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   });
 
   // Staff & Roster
-  const staffAmir = await prisma.staffMember.create({
+  const staffAmir = await tx.staffMember.create({
     data: {
       tenantId: tenant.id,
       name: "Amir Khan",
@@ -840,7 +1011,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       availabilityNote: "Prefers evening prep",
     },
   });
-  const staffHafiz = await prisma.staffMember.create({
+  const staffHafiz = await tx.staffMember.create({
     data: {
       tenantId: tenant.id,
       name: "Hafiz Rahman",
@@ -851,7 +1022,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       availabilityNote: "Standby Sat evenings",
     },
   });
-  const staffVikram = await prisma.staffMember.create({
+  const staffVikram = await tx.staffMember.create({
     data: {
       tenantId: tenant.id,
       name: "Vikram Rao",
@@ -861,7 +1032,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       hourlyRate: 450,
     },
   });
-  const staffRiya = await prisma.staffMember.create({
+  const staffRiya = await tx.staffMember.create({
     data: {
       tenantId: tenant.id,
       name: "Riya Menon",
@@ -871,7 +1042,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       hourlyRate: 240,
     },
   });
-  const staffSoham = await prisma.staffMember.create({
+  const staffSoham = await tx.staffMember.create({
     data: {
       tenantId: tenant.id,
       name: "Soham Das",
@@ -916,7 +1087,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
   for (const s of shiftData) {
     const shiftDate = new Date(monday);
     shiftDate.setDate(monday.getDate() + s.dayIndex);
-    const createdShift = await prisma.shift.create({
+    const createdShift = await tx.shift.create({
       data: {
         tenantId: tenant.id,
         staffMemberId: s.staffMemberId,
@@ -933,7 +1104,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
       },
     });
     if (s.status === "COVERED" && s.coveredByStaffId) {
-      await prisma.shiftCoverRequest.create({
+      await tx.shiftCoverRequest.create({
         data: {
           tenantId: tenant.id,
           shiftId: createdShift.id,
@@ -947,11 +1118,11 @@ async function seedBrewAndCrumb(passwordHash: string) {
   }
 
   // Morning Brief Snapshot & Action Items ("Needs You")
-  await prisma.dailyBriefSnapshot.create({
+  await tx.dailyBriefSnapshot.create({
     data: {
       tenantId: tenant.id,
       briefDate: new Date(),
-      greeting: `Good morning, ${owner.name.split(" ")[0]}`,
+      greeting: `Good morning, ${(owner?.name ?? BREW_OWNER_SPEC.name).split(" ")[0]}`,
       coversBooked: 94,
       usualCovers: 88,
       totalOrders: 46,
@@ -969,7 +1140,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     },
   });
 
-  await prisma.actionItem.createMany({
+  await tx.actionItem.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -1007,7 +1178,7 @@ async function seedBrewAndCrumb(passwordHash: string) {
     ],
   });
 
-  await prisma.jobRunLog.create({
+  await tx.jobRunLog.create({
     data: {
       tenantId: tenant.id,
       jobName: "morning-brief-generator",
@@ -1020,11 +1191,15 @@ async function seedBrewAndCrumb(passwordHash: string) {
   return tenant;
 }
 
-async function seedBistroRasa(passwordHash: string) {
-  const tenant = await prisma.tenant.create({
+export async function seedBistroRasa(
+  tx: SeedDbClient,
+  passwordHash: string,
+  slugOverride = "bistro-rasa",
+) {
+  const tenant = await tx.tenant.create({
     data: {
       name: "Bistro Rasa",
-      slug: "bistro-rasa",
+      slug: slugOverride,
       venueType: "BISTRO",
       currency: "USD",
       currencySymbol: "$",
@@ -1033,108 +1208,15 @@ async function seedBistroRasa(passwordHash: string) {
       mapsUrl: "https://maps.google.com/?q=18+Keong+Saik+Rd+Singapore",
       googleReviewUrl: "https://g.page/r/bistro-rasa-sg/review",
       settings: {
-        create: {
-          autopilotEnabled: true,
-          autoConfirmReservations: true,
-          autoBackfillWaitlist: true,
-          autoRoutePositiveReviews: true,
-          autoSendDipPromos: false,
-          autoCreateDraftPOs: true,
-          autoFillSickCalls: true,
-          keepPublicReviewLinkVisible: true,
-          preBookingPingHours: 2,
-          noShowGraceMinutes: 45,
-          reviewCheckInHour: 9,
-          dipThresholdPct: 25,
-          tableTurnoverMinutes: 90,
-          serviceOpenHour: 10,
-          serviceCloseHour: 23,
-          peakDays: ["FRI", "SAT"],
-          whatsappMode: "SANDBOX",
-          enabledChannels: ["GRABFOOD", "FOODPANDA", "DIRECT_WEB"],
-          webhookSecret: "whsec_bistro_rasa_demo",
-        },
+        create: RASA_SETTINGS,
       },
     },
   });
 
-  const owner = await prisma.user.create({
-    data: {
-      tenantId: tenant.id,
-      employeeCode: "EMP-BR-O1",
-      email: "wei@bistrorasa.sg",
-      name: "Chef Wei Lin",
-      passwordHash,
-      role: "OWNER",
-      profile: {
-        create: {
-          tenantId: tenant.id,
-          maxDiscountPct: 50,
-          canMergeTables: true,
-          canProcessRefunds: true,
-          canReopenKds: true,
-        },
-      },
-      memberships: {
-        create: { tenantId: tenant.id, role: "OWNER", isDefault: true },
-      },
-    },
-  });
+  const owner = await ensureDemoUser(tx, tenant.id, passwordHash, RASA_OWNER_SPEC);
 
-  for (const u of [
-    {
-      employeeCode: "EMP-BR-M1",
-      email: "nadia@bistrorasa.sg",
-      name: "Nadia Tan",
-      role: "MANAGER" as const,
-      maxDiscountPct: 20,
-      canMergeTables: true,
-      canProcessRefunds: false,
-      canReopenKds: true,
-    },
-    {
-      employeeCode: "EMP-BR-W1",
-      email: "waiter@bistrorasa.sg",
-      name: "Kevin Lim",
-      role: "WAITER" as const,
-      maxDiscountPct: 5,
-      canMergeTables: true,
-      canProcessRefunds: false,
-      canReopenKds: false,
-    },
-    {
-      employeeCode: "EMP-BR-H1",
-      email: "host@bistrorasa.sg",
-      name: "Siti Rahman",
-      role: "HOST" as const,
-      maxDiscountPct: 0,
-      canMergeTables: false,
-      canProcessRefunds: false,
-      canReopenKds: false,
-    },
-  ]) {
-    await prisma.user.create({
-      data: {
-        tenantId: tenant.id,
-        employeeCode: u.employeeCode,
-        email: u.email,
-        name: u.name,
-        passwordHash,
-        role: u.role,
-        profile: {
-          create: {
-            tenantId: tenant.id,
-            maxDiscountPct: u.maxDiscountPct,
-            canMergeTables: u.canMergeTables,
-            canProcessRefunds: u.canProcessRefunds,
-            canReopenKds: u.canReopenKds,
-          },
-        },
-        memberships: {
-          create: { tenantId: tenant.id, role: u.role, isDefault: true },
-        },
-      },
-    });
+  for (const u of RASA_EXTRA_USERS) {
+    await ensureDemoUser(tx, tenant.id, passwordHash, u);
   }
 
   const tableSpecs = [
@@ -1150,11 +1232,12 @@ async function seedBistroRasa(passwordHash: string) {
     { code: "T10", zone: "INDOOR", capacity: 8, posX: 3, posY: 1, status: "AVAILABLE" },
   ] as const;
 
-  const tables = await Promise.all(
-    tableSpecs.map((t) => prisma.floorTable.create({ data: { tenantId: tenant.id, ...t } })),
-  );
+  const tables = [];
+  for (const t of tableSpecs) {
+    tables.push(await tx.floorTable.create({ data: { tenantId: tenant.id, ...t } }));
+  }
 
-  const custMei = await prisma.customer.create({
+  const custMei = await tx.customer.create({
     data: {
       tenantId: tenant.id,
       name: "Mei Ling",
@@ -1168,7 +1251,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.reservation.createMany({
+  await tx.reservation.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -1196,7 +1279,7 @@ async function seedBistroRasa(passwordHash: string) {
     ],
   });
 
-  await prisma.waitlistEntry.create({
+  await tx.waitlistEntry.create({
     data: {
       tenantId: tenant.id,
       guestName: "Elena Wong",
@@ -1208,7 +1291,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  const supAhSeng = await prisma.supplier.create({
+  const supAhSeng = await tx.supplier.create({
     data: {
       tenantId: tenant.id,
       name: "Ah Seng Trading",
@@ -1219,7 +1302,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  const ingChicken = await prisma.ingredient.create({
+  const ingChicken = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supAhSeng.id,
@@ -1232,7 +1315,7 @@ async function seedBistroRasa(passwordHash: string) {
       unitCost: 8.5,
     },
   });
-  const ingCoconut = await prisma.ingredient.create({
+  const ingCoconut = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supAhSeng.id,
@@ -1245,7 +1328,7 @@ async function seedBistroRasa(passwordHash: string) {
       unitCost: 4.2,
     },
   });
-  const ingJasmine = await prisma.ingredient.create({
+  const ingJasmine = await tx.ingredient.create({
     data: {
       tenantId: tenant.id,
       supplierId: supAhSeng.id,
@@ -1259,7 +1342,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  const menuLaksa = await prisma.menuItem.create({
+  const menuLaksa = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Nyonya Laksa Lemak",
@@ -1269,7 +1352,7 @@ async function seedBistroRasa(passwordHash: string) {
       modifiersJson: ["Extra Chili", "No Cockles"],
     },
   });
-  const menuChickenRice = await prisma.menuItem.create({
+  const menuChickenRice = await tx.menuItem.create({
     data: {
       tenantId: tenant.id,
       name: "Heritage Chicken Rice",
@@ -1280,7 +1363,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.recipeBomItem.createMany({
+  await tx.recipeBomItem.createMany({
     data: [
       { tenantId: tenant.id, menuItemId: menuLaksa.id, ingredientId: ingChicken.id, quantityPerUnit: 0.18 },
       { tenantId: tenant.id, menuItemId: menuLaksa.id, ingredientId: ingCoconut.id, quantityPerUnit: 0.2 },
@@ -1289,7 +1372,7 @@ async function seedBistroRasa(passwordHash: string) {
     ],
   });
 
-  const poRasa = await prisma.purchaseOrder.create({
+  const poRasa = await tx.purchaseOrder.create({
     data: {
       tenantId: tenant.id,
       supplierId: supAhSeng.id,
@@ -1306,7 +1389,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.order.create({
+  await tx.order.create({
     data: {
       tenantId: tenant.id,
       orderNumber: "#2081",
@@ -1327,7 +1410,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.order.create({
+  await tx.order.create({
     data: {
       tenantId: tenant.id,
       orderNumber: "#2082",
@@ -1348,7 +1431,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.reviewFeedback.createMany({
+  await tx.reviewFeedback.createMany({
     data: [
       {
         tenantId: tenant.id,
@@ -1385,30 +1468,30 @@ async function seedBistroRasa(passwordHash: string) {
     { dayIndex: 6, dayLabel: "Sun", daypart: "LUNCH", usualCovers: 74, bookedCovers: 70, projectedCovers: 72, dipPct: 3, isDipFlagged: false },
   ] as const;
 
-  await prisma.historicalCoverStat.createMany({
+  await tx.historicalCoverStat.createMany({
     data: coverRows.map((c) => ({ tenantId: tenant.id, ...c })),
   });
 
-  const staff1 = await prisma.staffMember.create({
+  const staff1 = await tx.staffMember.create({
     data: { tenantId: tenant.id, name: "Chef Wei Lin", phone: "+65 9001 1001", role: "CHEF", maxWeeklyHours: 48, hourlyRate: 35 },
   });
-  const staff2 = await prisma.staffMember.create({
+  const staff2 = await tx.staffMember.create({
     data: { tenantId: tenant.id, name: "Chloe Ng", phone: "+65 9001 1002", role: "SERVER", maxWeeklyHours: 40, hourlyRate: 18 },
   });
 
   const monday = getMondayOfCurrentWeek();
-  await prisma.shift.createMany({
+  await tx.shift.createMany({
     data: [
       { tenantId: tenant.id, staffMemberId: staff1.id, dayIndex: 4, shiftDate: monday, startTime: "17:00", endTime: "23:00", hours: 6, roleRequired: "CHEF", isPeakWindow: true, status: "SCHEDULED" },
       { tenantId: tenant.id, staffMemberId: staff2.id, dayIndex: 5, shiftDate: monday, startTime: "17:00", endTime: "23:00", hours: 6, roleRequired: "SERVER", isPeakWindow: true, status: "SCHEDULED" },
     ],
   });
 
-  await prisma.dailyBriefSnapshot.create({
+  await tx.dailyBriefSnapshot.create({
     data: {
       tenantId: tenant.id,
       briefDate: new Date(),
-      greeting: `Good morning, ${owner.name}`,
+      greeting: `Good morning, ${owner?.name ?? RASA_OWNER_SPEC.name}`,
       coversBooked: 68,
       usualCovers: 64,
       totalOrders: 34,
@@ -1426,7 +1509,7 @@ async function seedBistroRasa(passwordHash: string) {
     },
   });
 
-  await prisma.actionItem.create({
+  await tx.actionItem.create({
     data: {
       tenantId: tenant.id,
       category: "PURCHASE_ORDER",
@@ -1443,22 +1526,63 @@ async function seedBistroRasa(passwordHash: string) {
   return tenant;
 }
 
-async function main() {
-  console.log("Cleaning existing database state...");
-  await prisma.tenant.deleteMany();
+export async function runSeed(
+  client: PrismaClient = prisma,
+  options?: {
+    brewSlug?: string;
+    rasaSlug?: string;
+    afterBrewSeeded?: (tx: Prisma.TransactionClient, tenantId: string) => Promise<void>;
+  },
+) {
+  console.log("Running non-destructive idempotent database seed...");
 
+  const brewSlug = options?.brewSlug ?? "brew-and-crumb";
+  const rasaSlug = options?.rasaSlug ?? "bistro-rasa";
   const passwordHash = await bcrypt.hash("demo1234", 10);
-  const brew = await seedBrewAndCrumb(passwordHash);
-  const rasa = await seedBistroRasa(passwordHash);
 
-  console.log(`Seeded tenants: ${brew.name} (${brew.slug}) and ${rasa.name} (${rasa.slug})`);
+  const existingBrew = await client.tenant.findUnique({
+    where: { slug: brewSlug },
+  });
+  const brew = existingBrew
+    ? (await preserveExistingTenant(client, existingBrew.id, BREW_SETTINGS), existingBrew)
+    : await client.$transaction(
+        async (tx) => {
+          const seeded = await seedBrewAndCrumb(tx, passwordHash, brewSlug);
+          if (options?.afterBrewSeeded) {
+            await options.afterBrewSeeded(tx, seeded.id);
+          }
+          return seeded;
+        },
+        { maxWait: 10000, timeout: 60000 },
+      );
+
+  const existingRasa = await client.tenant.findUnique({
+    where: { slug: rasaSlug },
+  });
+  const rasa = existingRasa
+    ? (await preserveExistingTenant(client, existingRasa.id, RASA_SETTINGS), existingRasa)
+    : await client.$transaction(
+        (tx) => seedBistroRasa(tx, passwordHash, rasaSlug),
+        { maxWait: 10000, timeout: 60000 },
+      );
+
+  console.log(
+    `Seed complete — Brew & Crumb (${brew.slug}): ${existingBrew ? "reused existing tenant" : "created"}, Bistro Rasa (${rasa.slug}): ${existingRasa ? "reused existing tenant" : "created"}`,
+  );
+
+  return { brew, rasa, reusedBrew: Boolean(existingBrew), reusedRasa: Boolean(existingRasa) };
 }
 
-main()
-  .catch((err) => {
-    console.error("Seed error:", err);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+const entryArg = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href.toLowerCase() : "";
+const isDirectExecution = !process.env.VITEST && Boolean(entryArg) && import.meta.url.toLowerCase() === entryArg;
+
+if (isDirectExecution) {
+  runSeed()
+    .catch((err) => {
+      console.error("Seed error:", err);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}

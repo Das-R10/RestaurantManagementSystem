@@ -76,11 +76,14 @@ export async function addItemsToExistingOrder(input: {
     const matched = item.menuItemId
       ? menuItems.find((m) => m.id === item.menuItemId)
       : menuItems.find((m) => m.name.toLowerCase() === item.itemName.toLowerCase());
+    if (item.menuItemId && !matched) {
+      throw new Error("Selected menu item does not belong to this venue.");
+    }
     return {
       menuItemId: matched?.id ?? null,
       itemName: matched?.name ?? item.itemName,
       quantity: item.quantity,
-      unitPrice: item.unitPrice > 0 ? item.unitPrice : matched?.price ?? 0,
+      unitPrice: matched ? matched.price : item.unitPrice,
       modifiers: item.modifiers ?? null,
       notes: item.notes ?? null,
     };

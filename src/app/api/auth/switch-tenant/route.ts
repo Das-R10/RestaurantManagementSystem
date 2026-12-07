@@ -26,30 +26,47 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Branch not found or inactive" }, { status: 404 });
   }
 
-  let nextRole = auth.ctx.role;
+  const user = await prisma.user.findUnique({
+    where: { id: auth.ctx.userId },
+    select: { id: true, tenantId: true, role: true, isActive: true },
+  });
+  if (!user || !user.isActive) {
+    return NextResponse.json({ ok: false, error: "User account is inactive" }, { status: 403 });
+  }
 
-  if (auth.ctx.role !== "SUPER_ADMIN") {
+  let nextRole = user.role;
+
+  if (user.role !== "SUPER_ADMIN") {
     const membership = await prisma.tenantMembership.findUnique({
       where: {
         userId_tenantId: {
-          userId: auth.ctx.userId,
+          userId: user.id,
           tenantId: targetTenant.id,
         },
       },
     });
 
-    if (!membership || !membership.isActive) {
+    if (membership) {
+      if (!membership.isActive) {
+        return NextResponse.json(
+          { ok: false, error: "Your access to this restaurant branch has been deactivated" },
+          { status: 403 },
+        );
+      }
+      nextRole = membership.role === "SUPER_ADMIN" ? user.role : membership.role;
+    } else if (targetTenant.id === user.tenantId && targetTenant.isActive) {
+      nextRole = user.role;
+    } else {
       return NextResponse.json(
         { ok: false, error: "You do not have access to this restaurant branch" },
         { status: 403 },
       );
     }
-    nextRole = membership.role;
   }
 
   const token = signSessionToken({
     userId: auth.ctx.userId,
-    homeTenantId: auth.ctx.session.homeTenantId,
+    homeTenantId: user.tenantId,
     activeTenantId: targetTenant.id,
     role: nextRole,
     name: auth.ctx.session.name,

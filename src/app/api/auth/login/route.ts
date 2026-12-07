@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionCookieOptions, SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
 import { resolveDefaultWorkspace } from "@/lib/rbac";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 
 const loginSchema = z
   .object({
@@ -39,6 +40,15 @@ export async function POST(req: NextRequest) {
     }
 
     const rawIdentifier = (parsed.data.identifier ?? parsed.data.email ?? "").trim();
+    const ip = extractClientIp(req);
+    const limit = checkRateLimit(`login:${ip}:${rawIdentifier.toLowerCase()}`, 20, 5 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Too many login attempts. Please wait before retrying." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+      );
+    }
+
     const isEmail = rawIdentifier.includes("@");
 
     const user = await prisma.user.findFirst({
@@ -54,7 +64,6 @@ export async function POST(req: NextRequest) {
       include: {
         tenant: true,
         memberships: {
-          where: { isActive: true },
           include: { tenant: true },
         },
       },
@@ -76,13 +85,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Invalid credentials" }, { status: 401 });
     }
 
-    const defaultMembership =
-      user.memberships.find((m) => m.isDefault && m.tenant.isActive) ??
-      user.memberships.find((m) => m.tenant.isActive);
+    const activeMemberships = user.memberships.filter((m) => m.isActive && m.tenant.isActive);
+    const homeMembership = user.memberships.find((m) => m.tenantId === user.tenantId);
+    const canAccessHomeTenant = user.tenant.isActive && (!homeMembership || homeMembership.isActive);
 
-    const activeTenantId = defaultMembership?.tenantId ?? user.tenantId;
-    const activeTenant = defaultMembership?.tenant ?? user.tenant;
-    const effectiveRole = user.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : defaultMembership?.role ?? user.role;
+    let activeTenant = user.tenant;
+    let effectiveRole = user.role;
+
+    if (user.role === "SUPER_ADMIN") {
+      activeTenant = user.tenant.isActive ? user.tenant : activeMemberships[0]?.tenant ?? user.tenant;
+      effectiveRole = "SUPER_ADMIN";
+    } else {
+      const explicitDefault = activeMemberships.find((m) => m.isDefault);
+      const selectedMembership =
+        explicitDefault ??
+        (canAccessHomeTenant ? homeMembership : undefined) ??
+        (canAccessHomeTenant ? undefined : activeMemberships[0]);
+
+      if (!selectedMembership && !canAccessHomeTenant) {
+        return NextResponse.json(
+          { ok: false, error: "No active restaurant branch assigned to this account." },
+          { status: 403 },
+        );
+      }
+
+      activeTenant = selectedMembership?.tenant ?? user.tenant;
+      const rawRole = selectedMembership?.role ?? user.role;
+      effectiveRole = rawRole === "SUPER_ADMIN" ? user.role : rawRole;
+    }
+
+    const activeTenantId = activeTenant.id;
 
     const ua = req.headers.get("user-agent") ?? "";
     const platform = detectPlatform(ua);

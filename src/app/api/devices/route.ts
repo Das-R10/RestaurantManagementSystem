@@ -17,7 +17,12 @@ export async function GET() {
   const canManageAll = hasFeaturePermission(role, managerPermissions, "canManageStaff");
 
   const devices = await prisma.deviceRegistration.findMany({
-    where: canManageAll ? { tenantId } : { tenantId, userId },
+    where: canManageAll
+      ? {
+          tenantId,
+          ...(role !== "SUPER_ADMIN" ? { user: { role: { not: "SUPER_ADMIN" } } } : {}),
+        }
+      : { tenantId, userId },
     include: {
       user: { select: { id: true, name: true, role: true, employeeCode: true } },
     },
@@ -45,10 +50,45 @@ export async function POST(req: Request) {
   if (data.action === "REVOKE_DEVICE") {
     const device = await prisma.deviceRegistration.findFirst({
       where: { id: data.deviceId, tenantId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            role: true,
+            tenantId: true,
+            memberships: { where: { tenantId }, select: { role: true } },
+          },
+        },
+      },
     });
     if (!device) return NextResponse.json({ ok: false, error: "Device not found" }, { status: 404 });
-    if (device.userId !== userId && !canManageAll) {
-      return NextResponse.json({ ok: false, error: "Insufficient permissions" }, { status: 403 });
+    if (device.userId !== userId) {
+      if (!canManageAll) {
+        return NextResponse.json({ ok: false, error: "Insufficient permissions" }, { status: 403 });
+      }
+      const targetMembershipRole = device.user.memberships[0]?.role;
+      if ((device.user.role === "SUPER_ADMIN" || targetMembershipRole === "SUPER_ADMIN") && role !== "SUPER_ADMIN") {
+        return NextResponse.json(
+          { ok: false, error: "Tenant owners and managers cannot revoke Super Admin sessions" },
+          { status: 403 },
+        );
+      }
+      if (
+        (device.user.role === "OWNER" || targetMembershipRole === "OWNER") &&
+        role !== "SUPER_ADMIN" &&
+        role !== "OWNER"
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Insufficient privileges to revoke Owner devices" },
+          { status: 403 },
+        );
+      }
+      if (device.user.tenantId !== tenantId && role !== "SUPER_ADMIN") {
+        return NextResponse.json(
+          { ok: false, error: "Cannot manage devices for an employee belonging to another home tenant" },
+          { status: 403 },
+        );
+      }
     }
 
     await prisma.deviceRegistration.update({
@@ -67,8 +107,37 @@ export async function POST(req: Request) {
         id: data.targetUserId,
         OR: [{ tenantId }, { memberships: { some: { tenantId } } }],
       },
+      include: {
+        memberships: { where: { tenantId }, select: { role: true } },
+      },
     });
     if (!targetUser) return NextResponse.json({ ok: false, error: "User not found" }, { status: 404 });
+
+    if (data.targetUserId !== userId) {
+      const targetMembershipRole = targetUser.memberships[0]?.role;
+      if ((targetUser.role === "SUPER_ADMIN" || targetMembershipRole === "SUPER_ADMIN") && role !== "SUPER_ADMIN") {
+        return NextResponse.json(
+          { ok: false, error: "Tenant owners and managers cannot modify a Super Admin account" },
+          { status: 403 },
+        );
+      }
+      if (
+        (targetUser.role === "OWNER" || targetMembershipRole === "OWNER") &&
+        role !== "SUPER_ADMIN" &&
+        role !== "OWNER"
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Insufficient privileges to revoke Owner sessions" },
+          { status: 403 },
+        );
+      }
+      if (targetUser.tenantId !== tenantId && role !== "SUPER_ADMIN") {
+        return NextResponse.json(
+          { ok: false, error: "Cannot invalidate global sessions for a user belonging to another home tenant" },
+          { status: 403 },
+        );
+      }
+    }
 
     await prisma.$transaction([
       prisma.user.update({

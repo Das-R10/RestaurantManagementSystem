@@ -3,13 +3,14 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Lock, UserCheck, ArrowRight, Sparkles, Building2, KeyRound } from "lucide-react";
 import { Button, Card, StatusBadge } from "@/components/ui/primitives";
 
 const DEMO_ACCOUNTS = [
   {
     label: "Platform Super Admin",
-    venue: "SaaS Operator Console",
+    venue: "RMS Operator Console",
     role: "SUPER_ADMIN",
     identifier: "admin@tableops.ai",
     tone: "terracotta" as const,
@@ -141,14 +142,19 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAFAF9] px-4 py-10 dark:bg-[#111110]">
       <div className="w-full max-w-5xl space-y-6">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#C2410C] text-sm font-bold text-white">
-            TO
-          </div>
+          <Image
+            src="/branding/rms-logo.png"
+            alt="RMS — Restaurant Management System"
+            width={168}
+            height={140}
+            priority
+            className="mx-auto mb-3 h-auto w-36 rounded-xl"
+          />
           <h1 className="text-2xl font-semibold tracking-tight text-[#1C1917] dark:text-stone-100">
-            TableOps AI · Restaurant Operating System
+            Welcome to RMS
           </h1>
           <p className="mt-1 text-sm text-[#57534E] dark:text-stone-400">
-            One platform uniting Owners, Managers, Waiters, Kitchen Staff, Hosts &amp; Customers.
+            Restaurant Management System · One platform uniting Owners, Managers, Waiters, Kitchen Staff, Hosts &amp; Customers.
           </p>
         </div>
 

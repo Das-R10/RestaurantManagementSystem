@@ -46,6 +46,20 @@ export async function seatWalkInGuest(input: {
     return { seated: false, waitlisted: true, waitlistEntry };
   }
 
+  if (input.waiterUserId) {
+    const validWaiter = await prisma.user.findFirst({
+      where: {
+        id: input.waiterUserId,
+        isActive: true,
+        OR: [{ tenantId: input.tenantId }, { memberships: { some: { tenantId: input.tenantId, isActive: true } } }],
+      },
+      select: { id: true },
+    });
+    if (!validWaiter) {
+      throw new Error("Assigned waiter does not belong to this restaurant.");
+    }
+  }
+
   const targetTable = table;
   const reservation = await prisma.$transaction(async (tx) => {
     const res = await tx.reservation.create({
@@ -201,6 +215,20 @@ export async function updateHostReservation(input: {
       }
       return updated;
     });
+  }
+
+  if (input.waiterUserId) {
+    const validWaiter = await prisma.user.findFirst({
+      where: {
+        id: input.waiterUserId,
+        isActive: true,
+        OR: [{ tenantId: input.tenantId }, { memberships: { some: { tenantId: input.tenantId, isActive: true } } }],
+      },
+      select: { id: true },
+    });
+    if (!validWaiter) {
+      throw new Error("Assigned waiter does not belong to this restaurant.");
+    }
   }
 
   // CHECK_IN_SEAT

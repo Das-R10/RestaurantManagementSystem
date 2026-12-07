@@ -1,7 +1,7 @@
 {
-  "name": "TableOps AI · Restaurant OS",
-  "short_name": "TableOps POS",
-  "description": "Mobile Waiter POS, Host Reception & Kitchen Operations for TableOps AI",
+  "name": "RMS — Restaurant Management System",
+  "short_name": "RMS",
+  "description": "An intelligent restaurant management and operations platform.",
   "start_url": "/waiter",
   "scope": "/",
   "display": "standalone",
@@ -9,6 +9,16 @@
   "background_color": "#FAFAF9",
   "theme_color": "#C2410C",
   "icons": [
+    {
+      "src": "/branding/rms-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/branding/rms-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
     {
       "src": "/favicon.ico",
       "sizes": "48x48",

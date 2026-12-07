@@ -23,7 +23,7 @@ import {
   settleInvoicePayment,
 } from "@/lib/services/billing";
 
-describe("TableOps OS End-to-End Workflows, RBAC & Multi-Tenant Hardening", () => {
+describe("RMS OS End-to-End Workflows, RBAC & Multi-Tenant Hardening", () => {
   let tenantAId = "";
   let tenantASlug = "";
   let tenantBId = "";

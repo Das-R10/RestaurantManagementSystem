@@ -84,6 +84,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
     if (data.action === "CREATE_ORDER") {
+      const menuItems = await prisma.menuItem.findMany({
+        where: { tenantId, isAvailable: true },
+      });
+      const resolvedItems = data.items.map((it) => {
+        const matched = it.menuItemId
+          ? menuItems.find((m) => m.id === it.menuItemId)
+          : menuItems.find((m) => m.name.toLowerCase() === it.itemName.toLowerCase());
+        if (it.menuItemId && !matched) {
+          throw new Error("Selected menu item not found for this restaurant");
+        }
+        return {
+          ...it,
+          menuItemId: matched?.id,
+          itemName: matched?.name ?? it.itemName,
+          unitPrice: matched ? matched.price : it.unitPrice,
+        };
+      });
       const created = await ingestExternalOrder({
         tenantId,
         channel: data.channel,
@@ -91,7 +108,7 @@ export async function POST(req: Request) {
         customerPhone: data.customerPhone,
         deliveryAddress: data.deliveryAddress,
         fulfillmentType: data.fulfillmentType,
-        items: data.items,
+        items: resolvedItems,
       });
       return NextResponse.json({ ok: true, data: created });
     }

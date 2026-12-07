@@ -68,7 +68,8 @@ export async function GET() {
   const auth = await requireApiAuth(["SUPER_ADMIN", "OWNER", "MANAGER"], "canManageStaff");
   if (!auth.ok) return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
 
-  const { tenantId } = auth.ctx;
+  const { tenantId, role: actorRole, authorizedBranches } = auth.ctx;
+  const allowedBranchSet = new Set(authorizedBranches.map((b) => b.id));
 
   const [memberships, directUsers, attendance, devices, settings] = await Promise.all([
     prisma.tenantMembership.findMany({
@@ -119,22 +120,31 @@ export async function GET() {
     }
   }
 
-  const employees = Array.from(userMap.values()).map((u) => ({
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    employeeCode: u.employeeCode,
-    role: u.memberships.find((m) => m.tenantId === tenantId)?.role ?? u.role,
-    isActive: u.isActive,
-    lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
-    phone: u.profile?.phone ?? null,
-    section: u.profile?.section ?? null,
-    maxDiscountPct: u.profile?.maxDiscountPct ?? 0,
-    canMergeTables: u.profile?.canMergeTables ?? false,
-    canProcessRefunds: u.profile?.canProcessRefunds ?? false,
-    canReopenKds: u.profile?.canReopenKds ?? false,
-    branchIds: u.memberships.map((m) => m.tenantId),
-  }));
+  const employees = Array.from(userMap.values())
+    .filter((u) => {
+      if (actorRole === "SUPER_ADMIN") return true;
+      const membershipRole = u.memberships.find((m) => m.tenantId === tenantId)?.role;
+      return u.role !== "SUPER_ADMIN" && membershipRole !== "SUPER_ADMIN";
+    })
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      employeeCode: u.employeeCode,
+      role: u.memberships.find((m) => m.tenantId === tenantId)?.role ?? u.role,
+      isActive: u.isActive,
+      lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
+      phone: u.profile?.phone ?? null,
+      section: u.profile?.section ?? null,
+      maxDiscountPct: u.profile?.maxDiscountPct ?? 0,
+      canMergeTables: u.profile?.canMergeTables ?? false,
+      canProcessRefunds: u.profile?.canProcessRefunds ?? false,
+      canReopenKds: u.profile?.canReopenKds ?? false,
+      branchIds:
+        actorRole === "SUPER_ADMIN"
+          ? u.memberships.map((m) => m.tenantId)
+          : u.memberships.filter((m) => allowedBranchSet.has(m.tenantId)).map((m) => m.tenantId),
+    }));
 
   const managerPermissions: ManagerPermissions = resolveManagerPermissions(
     settings?.managerPermissionsJson,
@@ -244,7 +254,21 @@ export async function POST(req: Request) {
         return user;
       });
 
-      return NextResponse.json({ ok: true, data: created }, { status: 201 });
+      return NextResponse.json(
+        {
+          ok: true,
+          data: {
+            id: created.id,
+            name: created.name,
+            email: created.email,
+            employeeCode: created.employeeCode,
+            role: created.role,
+            tenantId: created.tenantId,
+            isActive: created.isActive,
+          },
+        },
+        { status: 201 },
+      );
     }
 
     // Ensure target user belongs to the active tenant (prevent cross-tenant IDOR!)
@@ -256,19 +280,43 @@ export async function POST(req: Request) {
         id: data.userId,
         OR: [{ tenantId }, { memberships: { some: { tenantId } } }],
       },
+      include: {
+        memberships: { select: { tenantId: true, role: true, isActive: true } },
+      },
     });
 
     if (!targetUser) {
       return NextResponse.json({ ok: false, error: "Employee not found for this venue" }, { status: 404 });
     }
 
-    if (
-      (targetUser.role === "SUPER_ADMIN" || targetUser.role === "OWNER") &&
-      actorRole !== "SUPER_ADMIN" &&
-      actorRole !== "OWNER"
-    ) {
+    const targetIsSuperAdmin =
+      targetUser.role === "SUPER_ADMIN" ||
+      targetMembership?.role === "SUPER_ADMIN" ||
+      targetUser.memberships.some((m) => m.role === "SUPER_ADMIN");
+
+    if (targetIsSuperAdmin && actorRole !== "SUPER_ADMIN") {
       return NextResponse.json(
-        { ok: false, error: "Insufficient privileges to modify Owner or Super Admin accounts" },
+        { ok: false, error: "Tenant owners and managers cannot modify a Super Admin account" },
+        { status: 403 },
+      );
+    }
+
+    const targetIsOwner = targetUser.role === "OWNER" || targetMembership?.role === "OWNER";
+
+    if (targetIsOwner && actorRole !== "SUPER_ADMIN" && actorRole !== "OWNER") {
+      return NextResponse.json(
+        { ok: false, error: "Insufficient privileges to modify Owner accounts" },
+        { status: 403 },
+      );
+    }
+
+    if (targetUser.tenantId !== tenantId && actorRole !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Cannot modify global user account, password, active status, or profile belonging to another home tenant",
+        },
         { status: 403 },
       );
     }
@@ -342,6 +390,12 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "TOGGLE_ACTIVE") {
+      if (targetUser.id === auth.ctx.userId && !data.isActive) {
+        return NextResponse.json(
+          { ok: false, error: "You cannot deactivate your own active account" },
+          { status: 400 },
+        );
+      }
       await prisma.$transaction([
         prisma.user.update({
           where: { id: targetUser.id },

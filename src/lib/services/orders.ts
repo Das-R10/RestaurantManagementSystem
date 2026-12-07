@@ -69,10 +69,14 @@ export async function ingestExternalOrder(input: IngestOrderInput) {
       item.menuItemId
         ? menuItems.find((m) => m.id === item.menuItemId)
         : menuItems.find((m) => m.name.toLowerCase() === item.itemName.toLowerCase());
+    if (item.menuItemId && !matched) {
+      throw new Error("Selected menu item does not belong to this venue");
+    }
     return {
       ...item,
       menuItemId: matched?.id ?? null,
-      unitPrice: item.unitPrice > 0 ? item.unitPrice : matched?.price ?? 0,
+      itemName: matched?.name ?? item.itemName,
+      unitPrice: matched ? matched.price : item.unitPrice,
     };
   });
 

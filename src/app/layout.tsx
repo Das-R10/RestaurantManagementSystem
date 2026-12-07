@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -12,16 +12,50 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+const appOrigin = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  ? process.env.NEXT_PUBLIC_APP_URL.trim()
+  : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : undefined;
+
 export const metadata: Metadata = {
-  title: "TableOps AI — Restaurant & Cafe Operating System",
+  ...(appOrigin ? { metadataBase: new URL(appOrigin) } : {}),
+  title: {
+    default: "RMS — Restaurant Management System",
+    template: "%s · RMS",
+  },
   description:
-    "Multi-tenant AI operations OS for independent cafes, bistros, and full-service restaurants.",
+    "An intelligent restaurant management and operations platform for cafes, bistros, and multi-branch hospitality.",
+  applicationName: "RMS",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/branding/rms-icon-192.png",
+  },
+  openGraph: {
+    title: "RMS — Restaurant Management System",
+    description:
+      "An intelligent, AI-powered operating system for restaurants, cafes, and hospitality businesses.",
+    siteName: "RMS",
+    type: "website",
+    images: [
+      {
+        url: "/branding/rms-logo.png",
+        width: 882,
+        height: 733,
+        alt: "RMS — Restaurant Management System",
+      },
+    ],
+  },
   appleWebApp: {
     capable: true,
-    title: "TableOps POS",
+    title: "RMS",
     statusBarStyle: "default",
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#C2410C",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

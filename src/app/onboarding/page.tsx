@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowLeft, ArrowRight, CheckCircle2, Building2 } from "lucide-react";
 import { Button, Card, StatusBadge } from "@/components/ui/primitives";
 
@@ -86,16 +87,25 @@ export default function OnboardingPage() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
           </Link>
-          <StatusBadge tone="terracotta">5-Min Venue Onboarding</StatusBadge>
+          <StatusBadge tone="terracotta">RMS · 5-Min Venue Onboarding</StatusBadge>
         </div>
 
-        <div>
-          <h1 className="text-2xl font-semibold text-[#1C1917] dark:text-stone-100">
-            Launch your AI Operations Workspace
-          </h1>
-          <p className="mt-1 text-sm text-[#57534E]">
-            Configure your floor plan, BOM supplier, channels, and WhatsApp AI in 5 quick steps.
-          </p>
+        <div className="flex items-center gap-3">
+          <Image
+            src="/branding/rms-icon.png"
+            alt="RMS"
+            width={44}
+            height={44}
+            className="h-11 w-11 shrink-0 rounded-xl border border-[#E7E5E4]"
+          />
+          <div>
+            <h1 className="text-2xl font-semibold text-[#1C1917] dark:text-stone-100">
+              Launch your RMS Workspace
+            </h1>
+            <p className="mt-0.5 text-sm text-[#57534E]">
+              Configure your floor plan, BOM supplier, channels, and WhatsApp AI in 5 quick steps.
+            </p>
+          </div>
         </div>
 
         {/* Stepper */}

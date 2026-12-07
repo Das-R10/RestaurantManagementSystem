@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import {
@@ -249,17 +250,21 @@ export function AppShellClient({
     <div className="flex h-full flex-col justify-between">
       <div className="space-y-4 overflow-y-auto px-3 py-4">
         <div className="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-2.5 dark:border-stone-800 dark:bg-stone-950">
-          <Link href={homeHref} className="flex items-center gap-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#C2410C] text-xs font-bold text-white">
-              {activeTenant.name.slice(0, 2).toUpperCase()}
-            </div>
+          <Link href={homeHref} className="flex items-center gap-2.5">
+            <Image
+              src="/branding/rms-icon.png"
+              alt="RMS"
+              width={32}
+              height={32}
+              className="h-8 w-8 shrink-0 rounded-lg border border-[#E7E5E4] bg-white object-contain"
+            />
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-[#1C1917] dark:text-stone-100">
                   {activeTenant.name}
                 </p>
                 <p className="truncate font-mono text-[11px] text-[#57534E] dark:text-stone-400">
-                  {user.role.replace("_", " ")} · {activeTenant.currencySymbol}
+                  RMS · {user.role.replace("_", " ")} · {activeTenant.currencySymbol}
                 </p>
               </div>
             )}
@@ -374,6 +379,11 @@ export function AppShellClient({
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+        {!collapsed && (
+          <p className="px-1 text-[10px] text-[#57534E]/80 dark:text-stone-500">
+            Powered by <span className="font-semibold text-[#29211D] dark:text-stone-300">RMS</span>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -398,7 +408,16 @@ export function AppShellClient({
           <div className="fixed inset-0 bg-stone-950/40" onClick={() => setMobileOpen(false)} />
           <aside className="relative z-10 h-full w-68 border-r border-[#E7E5E4] bg-white dark:border-stone-800 dark:bg-stone-900">
             <div className="flex items-center justify-between border-b border-[#E7E5E4] px-4 py-3 dark:border-stone-800">
-              <span className="text-sm font-semibold">TableOps AI</span>
+              <div className="flex items-center gap-2">
+                <Image
+                  src="/branding/rms-icon.png"
+                  alt="RMS"
+                  width={24}
+                  height={24}
+                  className="h-6 w-6 rounded-md border border-[#E7E5E4] object-contain"
+                />
+                <span className="text-sm font-semibold">RMS</span>
+              </div>
               <button onClick={() => setMobileOpen(false)} className="p-1" aria-label="Close menu">
                 <X className="h-4 w-4" />
               </button>
@@ -425,6 +444,20 @@ export function AppShellClient({
             >
               {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
+
+            <Link
+              href={homeHref}
+              className="hidden items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-semibold text-[#29211D] hover:bg-stone-100 sm:inline-flex dark:text-stone-200 dark:hover:bg-stone-800"
+            >
+              <Image
+                src="/branding/rms-icon.png"
+                alt="RMS"
+                width={20}
+                height={20}
+                className="h-5 w-5 rounded-sm object-contain"
+              />
+              <span>RMS</span>
+            </Link>
 
             <button
               onClick={() => setSearchOpen(true)}

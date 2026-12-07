@@ -37,9 +37,11 @@ async function resolveVerifiedAuthContext(): Promise<TenantAuthContext | null> {
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     include: {
+      tenant: {
+        select: { id: true, name: true, slug: true, currencySymbol: true, isActive: true },
+      },
       profile: true,
       memberships: {
-        where: { isActive: true },
         include: {
           tenant: {
             select: { id: true, name: true, slug: true, currencySymbol: true, isActive: true },
@@ -68,24 +70,66 @@ async function resolveVerifiedAuthContext(): Promise<TenantAuthContext | null> {
     }
   }
 
-  const activeMemberships = user.memberships.filter((m) => m.tenant.isActive);
-  const authorizedTenantIds = activeMemberships.map((m) => m.tenantId);
+  let effectiveTenantId: string;
+  let effectiveRole: UserRole;
+  let membershipForTenant: (typeof user.memberships)[number] | undefined;
+  let branches: AuthorizedBranchInfo[];
 
-  const effectiveTenantId =
-    user.role === "SUPER_ADMIN"
-      ? session.activeTenantId || user.tenantId
-      : resolveAuthorizedTenantId(
-          {
-            ...session,
-            homeTenantId: user.tenantId,
-            role: user.role,
-          },
-          authorizedTenantIds,
-        );
+  if (user.role === "SUPER_ADMIN") {
+    effectiveTenantId = session.activeTenantId || user.tenantId;
+    effectiveRole = "SUPER_ADMIN";
+    branches = (
+      await prisma.tenant.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, slug: true, currencySymbol: true },
+        orderBy: { name: "asc" },
+      })
+    ).map((t) => ({ ...t, role: "SUPER_ADMIN" as UserRole }));
+  } else {
+    const activeMemberships = user.memberships.filter((m) => m.isActive && m.tenant.isActive);
+    const homeMembership = user.memberships.find((m) => m.tenantId === user.tenantId);
+    const canAccessHomeTenant = user.tenant.isActive && (!homeMembership || homeMembership.isActive);
 
-  const membershipForTenant = activeMemberships.find((m) => m.tenantId === effectiveTenantId);
-  const effectiveRole: UserRole =
-    user.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : membershipForTenant?.role ?? user.role;
+    branches = activeMemberships.map((m) => ({
+      id: m.tenant.id,
+      name: m.tenant.name,
+      slug: m.tenant.slug,
+      currencySymbol: m.tenant.currencySymbol,
+      role: m.role === "SUPER_ADMIN" ? user.role : m.role,
+    }));
+
+    if (canAccessHomeTenant && !branches.some((b) => b.id === user.tenant.id)) {
+      branches.unshift({
+        id: user.tenant.id,
+        name: user.tenant.name,
+        slug: user.tenant.slug,
+        currencySymbol: user.tenant.currencySymbol,
+        role: user.role,
+      });
+    }
+
+    if (branches.length === 0) {
+      return null;
+    }
+
+    const defaultBranchId =
+      activeMemberships.find((m) => m.isDefault)?.tenantId ??
+      (canAccessHomeTenant ? user.tenant.id : branches[0]!.id);
+    const authorizedTenantIds = branches.map((b) => b.id);
+
+    effectiveTenantId = resolveAuthorizedTenantId(
+      {
+        ...session,
+        homeTenantId: defaultBranchId,
+        role: user.role,
+      },
+      authorizedTenantIds,
+    );
+
+    membershipForTenant = activeMemberships.find((m) => m.tenantId === effectiveTenantId);
+    const rawRole = membershipForTenant?.role ?? user.role;
+    effectiveRole = rawRole === "SUPER_ADMIN" ? user.role : rawRole;
+  }
 
   const [settings, activeTenant] = await Promise.all([
     prisma.tenantSettings.findUnique({
@@ -102,33 +146,6 @@ async function resolveVerifiedAuthContext(): Promise<TenantAuthContext | null> {
     return null;
   }
 
-  const branches: AuthorizedBranchInfo[] =
-    user.role === "SUPER_ADMIN"
-      ? (
-          await prisma.tenant.findMany({
-            where: { isActive: true },
-            select: { id: true, name: true, slug: true, currencySymbol: true },
-            orderBy: { name: "asc" },
-          })
-        ).map((t) => ({ ...t, role: "SUPER_ADMIN" as UserRole }))
-      : activeMemberships.length > 0
-        ? activeMemberships.map((m) => ({
-            id: m.tenant.id,
-            name: m.tenant.name,
-            slug: m.tenant.slug,
-            currencySymbol: m.tenant.currencySymbol,
-            role: m.role,
-          }))
-        : [
-            {
-              id: activeTenant.id,
-              name: activeTenant.name,
-              slug: activeTenant.slug,
-              currencySymbol: activeTenant.currencySymbol,
-              role: user.role,
-            },
-          ];
-
   const managerPermissions = resolveManagerPermissions(
     settings?.managerPermissionsJson,
     membershipForTenant?.permissionsJson,
@@ -137,6 +154,8 @@ async function resolveVerifiedAuthContext(): Promise<TenantAuthContext | null> {
   return {
     session: {
       ...session,
+      homeTenantId: user.tenantId,
+      activeTenantId: effectiveTenantId,
       name: user.name,
       email: user.email,
       role: effectiveRole,

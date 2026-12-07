@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireApiAuth } from "@/lib/tenant";
-import { FLOOR_SERVICE_ROLES } from "@/lib/rbac";
+import { EXECUTIVE_ROLES, FLOOR_SERVICE_ROLES } from "@/lib/rbac";
 import { ingestExternalOrder } from "@/lib/services/orders";
 import { publishOutboxEvent } from "@/lib/services/events";
 import {
@@ -100,6 +101,64 @@ const waiterPostSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+async function verifyWaiterTableAccess(
+  tenantId: string,
+  floorTableId: string,
+  userId: string,
+  role: UserRole,
+  options?: { allowClaimWhenAvailable?: boolean },
+): Promise<{ ok: true; tableCode: string } | { ok: false; status: number; error: string }> {
+  const table = await prisma.floorTable.findFirst({
+    where: { id: floorTableId, tenantId, isActive: true },
+    select: { id: true, code: true, status: true, assignedWaiterId: true },
+  });
+  if (!table) {
+    return { ok: false, status: 404, error: "Floor table not found for this venue" };
+  }
+  if (EXECUTIVE_ROLES.includes(role)) {
+    return { ok: true, tableCode: table.code };
+  }
+  const canTakeFreeTable =
+    options?.allowClaimWhenAvailable && (table.status === "AVAILABLE" || table.status === "RELEASED");
+  if (table.assignedWaiterId && table.assignedWaiterId !== userId && !canTakeFreeTable) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Table ${table.code} is assigned to another waiter`,
+    };
+  }
+  return { ok: true, tableCode: table.code };
+}
+
+async function verifyWaiterOrderAccess(
+  tenantId: string,
+  orderId: string,
+  userId: string,
+  role: UserRole,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, tenantId },
+    include: { floorTable: { select: { assignedWaiterId: true, code: true } } },
+  });
+  if (!order) {
+    return { ok: false, status: 404, error: "Order not found for this venue" };
+  }
+  if (EXECUTIVE_ROLES.includes(role)) {
+    return { ok: true };
+  }
+  if (order.waiterUserId && order.waiterUserId !== userId) {
+    return { ok: false, status: 403, error: "You cannot modify another waiter's order" };
+  }
+  if (order.floorTable?.assignedWaiterId && order.floorTable.assignedWaiterId !== userId) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Table ${order.floorTable.code} order belongs to another waiter`,
+    };
+  }
+  return { ok: true };
+}
+
 export async function GET() {
   const auth = await requireApiAuth(["SUPER_ADMIN", "OWNER", "MANAGER", "WAITER"]);
   if (!auth.ok) return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
@@ -121,6 +180,15 @@ export async function GET() {
         tenantId,
         status: { notIn: ["COMPLETED", "CANCELLED"] },
         floorTableId: { not: null },
+        ...(role === "WAITER"
+          ? {
+              OR: [
+                { waiterUserId: userId },
+                { floorTable: { assignedWaiterId: userId } },
+                { floorTable: { assignedWaiterId: null } },
+              ],
+            }
+          : {}),
       },
       include: { items: true },
       orderBy: { createdAt: "desc" },
@@ -181,6 +249,11 @@ export async function POST(req: Request) {
 
   try {
     if (data.action === "CLAIM_TABLE") {
+      const check = await verifyWaiterTableAccess(tenantId, data.floorTableId, userId, role, {
+        allowClaimWhenAvailable: true,
+      });
+      if (!check.ok) return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
+
       const assignment = await assignWaiterToTable({
         tenantId,
         floorTableId: data.floorTableId,
@@ -191,6 +264,11 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "SUBMIT_DINEIN_ORDER") {
+      const check = await verifyWaiterTableAccess(tenantId, data.floorTableId, userId, role, {
+        allowClaimWhenAvailable: true,
+      });
+      if (!check.ok) return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
+
       const allowedDiscount =
         role === "OWNER" || role === "SUPER_ADMIN"
           ? 50
@@ -208,12 +286,26 @@ export async function POST(req: Request) {
         );
       }
 
-      const subtotal = data.items.reduce((s, it) => s + it.unitPrice * it.quantity, 0);
-      const discountAmount = Number(((subtotal * data.discountPct) / 100).toFixed(2));
-      const table = await prisma.floorTable.findFirst({
-        where: { id: data.floorTableId, tenantId },
-        select: { code: true },
+      const menuItems = await prisma.menuItem.findMany({
+        where: { tenantId, isAvailable: true },
       });
+      const authoritativeItems = data.items.map((it) => {
+        const matched = it.menuItemId
+          ? menuItems.find((m) => m.id === it.menuItemId)
+          : menuItems.find((m) => m.name.toLowerCase() === it.itemName.toLowerCase());
+        if (it.menuItemId && !matched) {
+          throw new Error("Selected menu item does not belong to this restaurant");
+        }
+        return {
+          ...it,
+          menuItemId: matched?.id,
+          itemName: matched?.name ?? it.itemName,
+          unitPrice: matched ? matched.price : it.unitPrice,
+        };
+      });
+
+      const subtotal = authoritativeItems.reduce((s, it) => s + it.unitPrice * it.quantity, 0);
+      const discountAmount = Number(((subtotal * data.discountPct) / 100).toFixed(2));
 
       const order = await ingestExternalOrder({
         tenantId,
@@ -224,16 +316,20 @@ export async function POST(req: Request) {
         guestCount: data.guestCount,
         discountAmount,
         clientIdempotencyKey: data.clientIdempotencyKey,
-        customerName: data.customerName?.trim() || (table ? `Table ${table.code}` : "Dine-In Guest"),
+        customerName: data.customerName?.trim() || `Table ${check.tableCode}`,
         customerPhone: "DINE_IN",
         fulfillmentType: "DINE_IN",
         notes: data.notes,
-        items: data.items,
+        items: authoritativeItems,
       });
       return NextResponse.json({ ok: true, data: order }, { status: 201 });
     }
 
     if (data.action === "ADD_ITEMS") {
+      const orderAccess = await verifyWaiterOrderAccess(tenantId, data.orderId, userId, role);
+      if (!orderAccess.ok) {
+        return NextResponse.json({ ok: false, error: orderAccess.error }, { status: orderAccess.status });
+      }
       const updated = await addItemsToExistingOrder({
         tenantId,
         orderId: data.orderId,
@@ -244,6 +340,10 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "CANCEL_ITEM") {
+      const orderAccess = await verifyWaiterOrderAccess(tenantId, data.orderId, userId, role);
+      if (!orderAccess.ok) {
+        return NextResponse.json({ ok: false, error: orderAccess.error }, { status: orderAccess.status });
+      }
       const updated = await cancelOrderItemWithAudit({
         tenantId,
         orderId: data.orderId,
@@ -255,6 +355,10 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "SPLIT_ITEMS") {
+      const orderAccess = await verifyWaiterOrderAccess(tenantId, data.sourceOrderId, userId, role);
+      if (!orderAccess.ok) {
+        return NextResponse.json({ ok: false, error: orderAccess.error }, { status: orderAccess.status });
+      }
       const split = await splitOrderItemsToNewOrder({
         tenantId,
         sourceOrderId: data.sourceOrderId,
@@ -265,6 +369,16 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "TRANSFER_TABLE") {
+      const fromCheck = await verifyWaiterTableAccess(tenantId, data.fromTableId, userId, role);
+      if (!fromCheck.ok) {
+        return NextResponse.json({ ok: false, error: fromCheck.error }, { status: fromCheck.status });
+      }
+      const toCheck = await verifyWaiterTableAccess(tenantId, data.toTableId, userId, role, {
+        allowClaimWhenAvailable: true,
+      });
+      if (!toCheck.ok) {
+        return NextResponse.json({ ok: false, error: toCheck.error }, { status: toCheck.status });
+      }
       const res = await transferTable({
         tenantId,
         fromTableId: data.fromTableId,
@@ -283,6 +397,11 @@ export async function POST(req: Request) {
           { status: 403 },
         );
       }
+      const pCheck = await verifyWaiterTableAccess(tenantId, data.primaryTableId, userId, role);
+      if (!pCheck.ok) return NextResponse.json({ ok: false, error: pCheck.error }, { status: pCheck.status });
+      const sCheck = await verifyWaiterTableAccess(tenantId, data.secondaryTableId, userId, role);
+      if (!sCheck.ok) return NextResponse.json({ ok: false, error: sCheck.error }, { status: sCheck.status });
+
       const res = await mergeTables({
         tenantId,
         primaryTableId: data.primaryTableId,
@@ -293,21 +412,31 @@ export async function POST(req: Request) {
     }
 
     if (data.action === "MARK_SERVED") {
+      const orderAccess = await verifyWaiterOrderAccess(tenantId, data.orderId, userId, role);
+      if (!orderAccess.ok) {
+        return NextResponse.json({ ok: false, error: orderAccess.error }, { status: orderAccess.status });
+      }
       await markOrderServed(tenantId, data.orderId, userId);
       return NextResponse.json({ ok: true });
     }
 
     if (data.action === "REQUEST_BILL") {
+      const check = await verifyWaiterTableAccess(tenantId, data.floorTableId, userId, role);
+      if (!check.ok) return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
       await requestTableBill(tenantId, data.floorTableId);
       return NextResponse.json({ ok: true });
     }
 
     if (data.action === "MARK_CLEANED") {
+      const check = await verifyWaiterTableAccess(tenantId, data.floorTableId, userId, role);
+      if (!check.ok) return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
       await markTableCleaned(tenantId, data.floorTableId);
       return NextResponse.json({ ok: true });
     }
 
     if (data.action === "REQUEST_ASSISTANCE") {
+      const check = await verifyWaiterTableAccess(tenantId, data.floorTableId, userId, role);
+      if (!check.ok) return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
       await publishOutboxEvent(prisma, {
         tenantId,
         topic: "waiter.alert",

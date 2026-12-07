@@ -1,4 +1,4 @@
-# TableOps AI — Vercel Production Deployment Guide & Checklist
+# RMS — Vercel Production Deployment Guide & Checklist
 
 > **Important:** Do **not** deploy to Vercel production until all required environment variables (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`) are provisioned in Vercel Project Settings and verified.
 

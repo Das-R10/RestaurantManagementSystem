@@ -107,7 +107,7 @@ export function SuperAdminClient({ tenants }: { tenants: TenantRow[] }) {
       </Suspense>
 
       <SectionHeader
-        title="TableOps AI · SaaS Operator Console"
+        title="RMS · SaaS Operator Console"
         subtitle="Manage multi-tenant hospitality accounts, subscriptions, integration health, and platform telemetry."
         action={
           <Link

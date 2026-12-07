@@ -24,7 +24,12 @@ export async function GET() {
       orderBy: { clockInAt: "desc" },
     }),
     prisma.employeeAttendance.findMany({
-      where: canViewAll ? { tenantId } : { tenantId, userId },
+      where: canViewAll
+        ? {
+            tenantId,
+            ...(role !== "SUPER_ADMIN" ? { user: { role: { not: "SUPER_ADMIN" } } } : {}),
+          }
+        : { tenantId, userId },
       include: {
         user: { select: { id: true, name: true, role: true, employeeCode: true } },
       },
@@ -65,9 +70,28 @@ export async function POST(req: Request) {
       id: subjectUserId,
       OR: [{ tenantId }, { memberships: { some: { tenantId, isActive: true } } }],
     },
+    include: {
+      memberships: { where: { tenantId }, select: { role: true, isActive: true } },
+    },
   });
-  if (!member) {
+  const tenantMembership = member?.memberships[0];
+  if (!member || (tenantMembership && !tenantMembership.isActive)) {
     return NextResponse.json({ ok: false, error: "Employee not found for venue" }, { status: 404 });
+  }
+
+  if (subjectUserId !== actorUserId) {
+    if ((member.role === "SUPER_ADMIN" || tenantMembership?.role === "SUPER_ADMIN") && role !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { ok: false, error: "Tenant owners and managers cannot modify a Super Admin account" },
+        { status: 403 },
+      );
+    }
+    if ((member.role === "OWNER" || tenantMembership?.role === "OWNER") && role !== "SUPER_ADMIN" && role !== "OWNER") {
+      return NextResponse.json(
+        { ok: false, error: "Managers cannot modify Owner attendance records" },
+        { status: 403 },
+      );
+    }
   }
 
   const openEntry = await prisma.employeeAttendance.findFirst({

@@ -24,6 +24,15 @@ async function WaiterContent() {
         tenantId,
         status: { notIn: ["COMPLETED", "CANCELLED"] },
         floorTableId: { not: null },
+        ...(role === "WAITER"
+          ? {
+              OR: [
+                { waiterUserId: userId },
+                { floorTable: { assignedWaiterId: userId } },
+                { floorTable: { assignedWaiterId: null } },
+              ],
+            }
+          : {}),
       },
       include: { items: true },
       orderBy: { createdAt: "desc" },
