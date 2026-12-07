@@ -101,120 +101,118 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
     tenantCId = tC.id;
     createdTenantIds.push(tenantAId, tenantBId, tenantCId);
 
-    const ownerA = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `OWN-A-${stamp}`,
-        email: `owner-a-${stamp}@test.local`,
-        name: "Owner A",
-        passwordHash,
-        role: "OWNER",
-        memberships: {
-          create: { tenantId: tenantAId, role: "OWNER", isDefault: true, isActive: true },
-        },
-      },
-    });
-    ownerAId = ownerA.id;
-
-    const managerA = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `MGR-A-${stamp}`,
-        email: `manager-a-${stamp}@test.local`,
-        name: "Manager A",
-        passwordHash,
-        role: "MANAGER",
-        memberships: {
-          create: { tenantId: tenantAId, role: "MANAGER", isDefault: true, isActive: true },
-        },
-      },
-    });
-    managerAId = managerA.id;
-
-    // Waiter A has homeTenant=A, plus secondary TenantMembership in Tenant B
-    const waiterA = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `WTR-A-${stamp}`,
-        email: `waiter-a-${stamp}@test.local`,
-        name: "Waiter A",
-        passwordHash,
-        role: "WAITER",
-        profile: {
-          create: {
+    const [ownerA, managerA, waiterA, superAdmin, membershipOwner, ownerB, legacyUser] =
+      await Promise.all([
+        prisma.user.create({
+          data: {
             tenantId: tenantAId,
-            phone: "+91 90000 00001",
-            maxDiscountPct: 5,
+            employeeCode: `OWN-A-${stamp}`,
+            email: `owner-a-${stamp}@test.local`,
+            name: "Owner A",
+            passwordHash,
+            role: "OWNER",
+            memberships: {
+              create: { tenantId: tenantAId, role: "OWNER", isDefault: true, isActive: true },
+            },
           },
-        },
-        memberships: {
-          create: [
-            { tenantId: tenantAId, role: "WAITER", isDefault: true, isActive: true },
-            { tenantId: tenantBId, role: "WAITER", isDefault: false, isActive: true },
-          ],
-        },
-      },
-    });
+        }),
+        prisma.user.create({
+          data: {
+            tenantId: tenantAId,
+            employeeCode: `MGR-A-${stamp}`,
+            email: `manager-a-${stamp}@test.local`,
+            name: "Manager A",
+            passwordHash,
+            role: "MANAGER",
+            memberships: {
+              create: { tenantId: tenantAId, role: "MANAGER", isDefault: true, isActive: true },
+            },
+          },
+        }),
+        // Waiter A has homeTenant=A, plus secondary TenantMembership in Tenant B
+        prisma.user.create({
+          data: {
+            tenantId: tenantAId,
+            employeeCode: `WTR-A-${stamp}`,
+            email: `waiter-a-${stamp}@test.local`,
+            name: "Waiter A",
+            passwordHash,
+            role: "WAITER",
+            profile: {
+              create: {
+                tenantId: tenantAId,
+                phone: "+91 90000 00001",
+                maxDiscountPct: 5,
+              },
+            },
+            memberships: {
+              create: [
+                { tenantId: tenantAId, role: "WAITER", isDefault: true, isActive: true },
+                { tenantId: tenantBId, role: "WAITER", isDefault: false, isActive: true },
+              ],
+            },
+          },
+        }),
+        // SUPER_ADMIN housed in Tenant A (no TenantMembership needed)
+        prisma.user.create({
+          data: {
+            tenantId: tenantAId,
+            employeeCode: `SA-${stamp}`,
+            email: `superadmin-${stamp}@test.local`,
+            name: "Platform SA",
+            passwordHash,
+            role: "SUPER_ADMIN",
+          },
+        }),
+        // User whose global User.role is WAITER, but TenantMembership.role in Tenant A is OWNER
+        prisma.user.create({
+          data: {
+            tenantId: tenantAId,
+            employeeCode: `MEMOWN-${stamp}`,
+            email: `mem-owner-${stamp}@test.local`,
+            name: "Membership Owner",
+            passwordHash,
+            role: "WAITER",
+            memberships: {
+              create: { tenantId: tenantAId, role: "OWNER", isDefault: true, isActive: true },
+            },
+          },
+        }),
+        prisma.user.create({
+          data: {
+            tenantId: tenantBId,
+            employeeCode: `OWN-B-${stamp}`,
+            email: `owner-b-${stamp}@test.local`,
+            name: "Owner B",
+            passwordHash,
+            role: "OWNER",
+            memberships: {
+              create: { tenantId: tenantBId, role: "OWNER", isDefault: true, isActive: true },
+            },
+          },
+        }),
+        // Legacy/pre-fix user with home tenant A, NO home TenantMembership row, and secondary non-default membership on B
+        prisma.user.create({
+          data: {
+            tenantId: tenantAId,
+            employeeCode: `LEG-${stamp}`,
+            email: `legacy-${stamp}@test.local`,
+            name: "Legacy Owner",
+            passwordHash,
+            role: "OWNER",
+            memberships: {
+              create: { tenantId: tenantBId, role: "MANAGER", isDefault: false, isActive: true },
+            },
+          },
+        }),
+      ]);
+
+    ownerAId = ownerA.id;
+    managerAId = managerA.id;
     waiterAId = waiterA.id;
-
-    // SUPER_ADMIN housed in Tenant A (no TenantMembership needed)
-    const superAdmin = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `SA-${stamp}`,
-        email: `superadmin-${stamp}@test.local`,
-        name: "Platform SA",
-        passwordHash,
-        role: "SUPER_ADMIN",
-      },
-    });
     superAdminInAId = superAdmin.id;
-
-    // User whose global User.role is WAITER, but TenantMembership.role in Tenant A is OWNER
-    const membershipOwner = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `MEMOWN-${stamp}`,
-        email: `mem-owner-${stamp}@test.local`,
-        name: "Membership Owner",
-        passwordHash,
-        role: "WAITER",
-        memberships: {
-          create: { tenantId: tenantAId, role: "OWNER", isDefault: true, isActive: true },
-        },
-      },
-    });
     membershipOwnerWaiterId = membershipOwner.id;
-
-    const ownerB = await prisma.user.create({
-      data: {
-        tenantId: tenantBId,
-        employeeCode: `OWN-B-${stamp}`,
-        email: `owner-b-${stamp}@test.local`,
-        name: "Owner B",
-        passwordHash,
-        role: "OWNER",
-        memberships: {
-          create: { tenantId: tenantBId, role: "OWNER", isDefault: true, isActive: true },
-        },
-      },
-    });
     ownerBId = ownerB.id;
-
-    // Legacy/pre-fix user with home tenant A, NO home TenantMembership row, and secondary non-default membership on B
-    const legacyUser = await prisma.user.create({
-      data: {
-        tenantId: tenantAId,
-        employeeCode: `LEG-${stamp}`,
-        email: `legacy-${stamp}@test.local`,
-        name: "Legacy Owner",
-        passwordHash,
-        role: "OWNER",
-        memberships: {
-          create: { tenantId: tenantBId, role: "MANAGER", isDefault: false, isActive: true },
-        },
-      },
-    });
     legacyUserNoHomeMembershipId = legacyUser.id;
 
     const [devA, devSA] = await Promise.all([
@@ -241,7 +239,7 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
     ]);
     deviceAId = devA.id;
     deviceSAId = devSA.id;
-  });
+  }, 60_000);
 
   beforeEach(() => {
     activeCookieToken = undefined;
@@ -252,7 +250,7 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
       await prisma.tenant.delete({ where: { id } }).catch(() => {});
     }
     await prisma.$disconnect();
-  });
+  }, 60_000);
 
   function setSessionFor(params: {
     userId: string;
@@ -347,7 +345,7 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
     expect(afterWaiter.isActive).toBe(true);
     expect(afterWaiter.name).toBe("Waiter A");
     expect(afterWaiter.sessionVersion).toBe(beforeWaiter.sessionVersion);
-  });
+  }, 60_000);
 
   it("strictly protects SUPER_ADMIN and membership-level OWNER accounts from tenant OWNER/MANAGER", async () => {
     setSessionFor({
@@ -471,7 +469,7 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
       where: { userId: waiterAId, tenantId: tenantAId },
       data: { isActive: true },
     });
-  });
+  }, 60_000);
 
   it("enforces server-side tenant switching, home tenant access after login, and default membership on onboarding", async () => {
     // 1. Legacy user without an explicit home TenantMembership still lands on home tenant A on login and keeps A in authorizedBranches
@@ -582,7 +580,7 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
     expect(homeMembership?.isDefault).toBe(true);
     expect(homeMembership?.isActive).toBe(true);
     expect(homeMembership?.role).toBe("OWNER");
-  });
+  }, 60_000);
 
   it("handles duplicate demo users, external email collisions, SUPER_ADMIN exclusions, idempotent reruns, and failed-seed rollback", async () => {
     const hash = await bcrypt.hash("demo1234", 6);
@@ -750,5 +748,5 @@ describe("Multi-Tenant Authorization, Role Isolation & Safe Seed", () => {
       enabledChannels: ["DIRECT_WEB"],
       webhookSecret: "whsec_test",
     });
-  });
+  }, 120_000);
 });

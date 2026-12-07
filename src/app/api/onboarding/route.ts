@@ -107,18 +107,16 @@ export async function POST(req: Request) {
       });
 
       const zones = ["WINDOW", "INDOOR", "PATIO"] as const;
-      for (let i = 0; i < d.tableCount; i++) {
-        await tx.floorTable.create({
-          data: {
-            tenantId: tenant.id,
-            code: `T${i + 1}`,
-            zone: zones[i % 3]!,
-            capacity: i % 3 === 2 ? 6 : i % 2 === 0 ? 4 : 2,
-            posX: i % 4,
-            posY: Math.floor(i / 4),
-          },
-        });
-      }
+      await tx.floorTable.createMany({
+        data: Array.from({ length: d.tableCount }, (_, i) => ({
+          tenantId: tenant.id,
+          code: `T${i + 1}`,
+          zone: zones[i % 3]!,
+          capacity: i % 3 === 2 ? 6 : i % 2 === 0 ? 4 : 2,
+          posX: i % 4,
+          posY: Math.floor(i / 4),
+        })),
+      });
 
       const supplier = await tx.supplier.create({
         data: {
@@ -185,7 +183,7 @@ export async function POST(req: Request) {
       });
 
       return { tenant, owner };
-    });
+    }, { maxWait: 10000, timeout: 30000 });
 
     const token = signSessionToken({
       userId: created.owner.id,
